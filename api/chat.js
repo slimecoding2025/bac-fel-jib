@@ -585,9 +585,37 @@ Always:
 
 Be concise Be structured Be educational Focus on Tunisian Bac success.`;
 
+// Request limits, kept in memory: they apply per server instance and reset on restarts.
+const PER_MINUTE = 10;
+const PER_DAY = 200;
+const hits = new Map();
+let day = "";
+let total = 0;
+
+function allow(ip) {
+  const now = Date.now();
+  const today = new Date(now).toISOString().slice(0, 10);
+  if (today !== day) {
+    day = today;
+    total = 0;
+    hits.clear();
+  }
+  const recent = (hits.get(ip) || []).filter((t) => now - t < 60_000);
+  if (recent.length >= PER_MINUTE || total >= PER_DAY) return false;
+  recent.push(now);
+  hits.set(ip, recent);
+  total += 1;
+  return true;
+}
+
 export default async function handler(req, res) {
   if (req.method !== "POST") {
     return res.status(405).json({ message: "Method not allowed" });
+  }
+
+  const ip = String(req.headers?.["x-forwarded-for"] || "unknown").split(",")[0].trim();
+  if (!allow(ip)) {
+    return res.status(429).json({ message: "Too many requests, try again later." });
   }
 
   const apiKey = process.env.OPENROUTER_API_KEY || process.env.VITE_OPENROUTER_API_KEY;
